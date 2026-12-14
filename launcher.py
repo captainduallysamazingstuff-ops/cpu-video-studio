@@ -14,5 +14,5 @@ if __name__ == "__main__":
         app.main(log)
     except BaseException:
         log("CRASH\n" + traceback.format_exc())
-        if "--selftest" in sys.argv: os._exit(1)
+        if "--selftest" in sys.argv or "--e2e" in sys.argv: os._exit(1)
         raise

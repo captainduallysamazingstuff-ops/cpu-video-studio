@@ -101,8 +101,31 @@ def selftest(log):
     a = App(); a.update(); a.destroy(); log("window ok")
     log("SELFTEST OK")
 
+def e2e(log):
+    """Full generation test (used by CI): synthetic photo -> real video."""
+    import psutil
+    from PIL import Image, ImageDraw
+    import engine
+    d = os.path.join(os.path.expanduser("~"), "e2e"); os.makedirs(d, exist_ok=True)
+    img = Image.new("RGB", (480, 360), (120, 180, 240)); dr = ImageDraw.Draw(img)
+    dr.ellipse((190, 120, 290, 220), fill=(240, 200, 60)); dr.rectangle((0, 260, 480, 360), fill=(60, 140, 60))
+    photo = os.path.join(d, "photo.png"); img.save(photo)
+    out = os.path.join(d, "out.mp4"); peak = [0]
+    def prog(m, p):
+        peak[0] = max(peak[0], psutil.Process().memory_info().rss >> 20)
+        log("%3d%% %s (RSS %d MB)" % (p, m, peak[0]))
+    t = time.time()
+    engine.generate(photo, "the sun glows and clouds drift slowly", out, size=256, progress=prog)
+    n = os.path.getsize(out)
+    log("video bytes %d, secs %d, peak RSS MB %d" % (n, time.time() - t, peak[0]))
+    import imageio.v3 as iio
+    fr = iio.imread(out); log("frames %s" % (fr.shape,))
+    assert n > 5000 and fr.shape[0] >= 8
+    log("E2E OK")
+
 def main(log=lambda m: None):
     if "--selftest" in sys.argv: selftest(log)
+    elif "--e2e" in sys.argv: e2e(log)
     else: log("opening window"); App().mainloop()
 
 if __name__ == "__main__":

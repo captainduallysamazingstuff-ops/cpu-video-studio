@@ -8,6 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,6 +31,18 @@ jobs:
           if (Test-Path $log) { Get-Content $log } else { Write-Host "no startup.log: exe died before Python started" }
           if (-not $done) { $p.Kill(); Write-Host "exe hung"; exit 1 }
           if (-not ((Get-Content $log -Raw) -like "*SELFTEST OK*")) { exit 1 }
+      - name: Full video generation test on clean PC
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem (Join-Path $env:RUNNER_TEMP "clean") -Recurse -Filter CPUVideoStudio.exe | Select-Object -First 1
+          Remove-Item (Join-Path $exe.DirectoryName "startup.log") -ErrorAction SilentlyContinue
+          $p = Start-Process $exe.FullName -ArgumentList "--e2e" -PassThru -WorkingDirectory $exe.DirectoryName
+          $log = Join-Path $exe.DirectoryName "startup.log"
+          $t0 = Get-Date
+          while (-not $p.HasExited -and ((Get-Date) - $t0).TotalMinutes -lt 100) { Start-Sleep 30; if (Test-Path $log) { Write-Host (Get-Content $log -Tail 1) } }
+          if (-not $p.HasExited) { $p.Kill(); Write-Host "hung" }
+          Get-Content $log
+          if (-not ((Get-Content $log -Raw) -like "*E2E OK*")) { exit 1 }
       - name: Zip
         shell: pwsh
         run: 7z a -tzip -mx=5 CPUVideoStudio-Windows.zip ./dist/CPUVideoStudio
