@@ -93,6 +93,19 @@ class App(tk.Tk):
         except queue.Empty: pass
         self.after(150, self.poll)
 
+def selftest():
+    """Used by CI on a clean Windows machine: imports everything, opens the window, closes it."""
+    log = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "selftest.txt")
+    try:
+        import torch, diffusers, transformers, imageio, imageio_ffmpeg, PIL, numpy, huggingface_hub, safetensors, accelerate, engine
+        imageio_ffmpeg.get_ffmpeg_exe()
+        a = App(); a.update(); a.destroy()
+        open(log, "w").write("OK torch %s diffusers %s transformers %s\n" % (torch.__version__, diffusers.__version__, transformers.__version__))
+    except BaseException:
+        open(log, "w").write("FAIL\n" + traceback.format_exc())
+        raise
+
 if __name__ == "__main__":
     multiprocessing.freeze_support()
-    App().mainloop()
+    if "--selftest" in sys.argv: selftest()
+    else: App().mainloop()
