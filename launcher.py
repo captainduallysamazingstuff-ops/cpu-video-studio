@@ -13,4 +13,6 @@ if __name__ == "__main__":
         import app; log("app imported")
         app.main(log)
     except BaseException:
-        log("CRASH\n" + traceback.format_exc()); raise
+        log("CRASH\n" + traceback.format_exc())
+        if "--selftest" in sys.argv: os._exit(1)
+        raise
