@@ -1,0 +1,26 @@
+name: Build Windows app
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Build exe
+        shell: cmd
+        run: build_windows.bat
+      - name: Zip
+        shell: pwsh
+        run: 7z a -tzip -mx=5 CPUVideoStudio-Windows.zip ./dist/CPUVideoStudio
+      - name: Publish release
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>$null
+          gh release create latest CPUVideoStudio-Windows.zip --title "CPU Video Studio (Windows)" --notes "Download the zip, extract it, run CPUVideoStudio.exe."
