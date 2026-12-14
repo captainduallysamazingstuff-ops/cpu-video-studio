@@ -1,5 +1,5 @@
 """Low-memory photo -> video engine. Peak RAM ~3 GB (models are loaded in two stages)."""
-import gc, os
+import gc, os, sys
 import numpy as np, torch
 
 BASE_ID = "emilianJR/epiCRealism"
@@ -20,29 +20,44 @@ def _free():
 
 CACHE = os.path.join(os.path.expanduser("~"), ".cache", "cpu-video-studio")
 
+def _merge_unet(path):
+    """Lean merge: streams tensors straight into a bf16 model. Peak RAM ~2.7 GB (was ~6 GB)."""
+    import json
+    from accelerate import init_empty_weights
+    from diffusers import UNetMotionModel
+    from huggingface_hub import hf_hub_download
+    from safetensors import safe_open
+    here = os.path.dirname(os.path.abspath(__file__))
+    cfg_file = next(p for p in (os.path.join(here, "unet_motion_config.json"),
+                                os.path.join(getattr(sys, "_MEIPASS", here), "unet_motion_config.json")) if os.path.exists(p))
+    cfg = json.load(open(cfg_file))
+    unet_file = os.path.join(base_dir(True), "unet", "diffusion_pytorch_model.safetensors")
+    ad_file = hf_hub_download("ByteDance/AnimateDiff-Lightning", "animatediff_lightning_4step_diffusers.safetensors")
+    sd = {}
+    for f in (unet_file, ad_file):
+        with safe_open(f, "pt", device="cpu") as fh:
+            for k in fh.keys():
+                sd[k] = fh.get_tensor(k).to(DT)
+    cfg = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    with init_empty_weights():
+        m = UNetMotionModel.from_config(cfg)
+    m.load_state_dict(sd, strict=True, assign=True)
+    del sd; _free()
+    left = [n for n, t in list(m.named_parameters()) + list(m.named_buffers()) if t.device.type == "meta"]
+    if left: raise RuntimeError("merge incomplete: " + ", ".join(left[:5]))
+    m = m.to(DT)
+    os.makedirs(path + ".tmp", exist_ok=True)
+    m.save_pretrained(path + ".tmp")
+    if os.path.exists(path): import shutil; shutil.rmtree(path)
+    os.replace(path + ".tmp", path)
+
 def _get_unet(progress):
     """Merged video UNet, built once (needs ~5-6 GB incl. swap), then loaded lean (~2.6 GB) forever after."""
     from diffusers import UNetMotionModel
     path = os.path.join(CACHE, "unet_epic_4step")
     if not os.path.exists(os.path.join(path, "config.json")):
         progress("One-time setup: preparing video model (a few minutes, only the first time)...", 12)
-        from diffusers import AnimateDiffPipeline, MotionAdapter
-        from huggingface_hub import hf_hub_download
-        from safetensors.torch import load_file
-        torch.set_default_dtype(DT)
-        try:
-            ad = MotionAdapter()
-            ad.load_state_dict(load_file(hf_hub_download("ByteDance/AnimateDiff-Lightning",
-                               "animatediff_lightning_4step_diffusers.safetensors"), device="cpu"))
-            p = AnimateDiffPipeline.from_pretrained(base_dir(True), motion_adapter=ad, text_encoder=None, tokenizer=None,
-                                                    safety_checker=None, feature_extractor=None, torch_dtype=DT, low_cpu_mem_usage=True)
-            os.makedirs(path + ".tmp", exist_ok=True)
-            p.unet.save_pretrained(path + ".tmp")
-            os.replace(path + ".tmp", path)
-            del p, ad
-        finally:
-            torch.set_default_dtype(torch.float32)
-        _free()
+        _merge_unet(path)
     progress("Loading video model...", 20)
     return UNetMotionModel.from_pretrained(path, torch_dtype=DT, low_cpu_mem_usage=True)
 

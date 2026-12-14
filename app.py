@@ -110,17 +110,28 @@ def e2e(log):
     img = Image.new("RGB", (480, 360), (120, 180, 240)); dr = ImageDraw.Draw(img)
     dr.ellipse((190, 120, 290, 220), fill=(240, 200, 60)); dr.rectangle((0, 260, 480, 360), fill=(60, 140, 60))
     photo = os.path.join(d, "photo.png"); img.save(photo)
-    out = os.path.join(d, "out.mp4"); peak = [0]
-    def prog(m, p):
-        peak[0] = max(peak[0], psutil.Process().memory_info().rss >> 20)
-        log("%3d%% %s (RSS %d MB)" % (p, m, peak[0]))
-    t = time.time()
-    engine.generate(photo, "the sun glows and clouds drift slowly", out, size=256, progress=prog)
-    n = os.path.getsize(out)
-    log("video bytes %d, secs %d, peak RSS MB %d" % (n, time.time() - t, peak[0]))
+    global open_path
+    open_path = lambda p: None
+    errors = []
+    messagebox.showerror = lambda t, m, **k: errors.append(m)
+    messagebox.showinfo = lambda t, m, **k: errors.append(m)
+    a = App(); a.photo = photo
+    a.motion.delete("1.0", "end"); a.motion.insert("1.0", "the sun glows and clouds drift slowly")
+    a.fast.set(False)                      # real default: 384px
+    t = time.time(); peak = 0; last = ""
+    a.start()
+    while a.busy:
+        a.update(); time.sleep(0.2)
+        peak = max(peak, psutil.Process().memory_info().rss >> 20)
+        m = a.msg.cget("text")
+        if m != last: last = m; log("%s (RSS %d MB)" % (m, peak))
+    a.update(); a.destroy()
+    if errors: raise RuntimeError("UI error: " + errors[0])
+    out = a.out; n = os.path.getsize(out)
+    log("video bytes %d, secs %d, peak RSS MB %d" % (n, time.time() - t, peak))
     import imageio.v3 as iio
     fr = iio.imread(out); log("frames %s" % (fr.shape,))
-    assert n > 5000 and fr.shape[0] >= 8
+    assert n > 5000 and fr.shape[0] >= 8 and fr.shape[1] == 384
     log("E2E OK")
 
 def main(log=lambda m: None):
