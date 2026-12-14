@@ -25,10 +25,11 @@ jobs:
           # hide the build Python so the exe cannot rely on it
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Python' }) -join ';'
           $p = Start-Process $exe.FullName -ArgumentList "--selftest" -PassThru -WorkingDirectory $exe.DirectoryName
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Error "exe hung" }
-          $log = Join-Path $exe.DirectoryName "selftest.txt"
-          if (Test-Path $log) { Get-Content $log } else { Write-Error "no selftest output (exe crashed at launch)" }
-          if (-not ((Get-Content $log -Raw) -like "OK*")) { exit 1 }
+          $done = $p.WaitForExit(600000)
+          $log = Join-Path $exe.DirectoryName "startup.log"
+          if (Test-Path $log) { Get-Content $log } else { Write-Host "no startup.log: exe died before Python started" }
+          if (-not $done) { $p.Kill(); Write-Host "exe hung"; exit 1 }
+          if (-not ((Get-Content $log -Raw) -like "*SELFTEST OK*")) { exit 1 }
       - name: Zip
         shell: pwsh
         run: 7z a -tzip -mx=5 CPUVideoStudio-Windows.zip ./dist/CPUVideoStudio

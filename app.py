@@ -93,19 +93,17 @@ class App(tk.Tk):
         except queue.Empty: pass
         self.after(150, self.poll)
 
-def selftest():
-    """Used by CI on a clean Windows machine: imports everything, opens the window, closes it."""
-    log = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "selftest.txt")
-    try:
-        import torch, diffusers, transformers, imageio, imageio_ffmpeg, PIL, numpy, huggingface_hub, safetensors, accelerate, engine
-        imageio_ffmpeg.get_ffmpeg_exe()
-        a = App(); a.update(); a.destroy()
-        open(log, "w").write("OK torch %s diffusers %s transformers %s\n" % (torch.__version__, diffusers.__version__, transformers.__version__))
-    except BaseException:
-        open(log, "w").write("FAIL\n" + traceback.format_exc())
-        raise
+def selftest(log):
+    import importlib
+    for m in ["numpy", "PIL", "torch", "safetensors", "huggingface_hub", "transformers", "diffusers", "accelerate", "imageio", "imageio_ffmpeg", "engine"]:
+        importlib.import_module(m); log("import ok: " + m)
+    import imageio_ffmpeg; log("ffmpeg " + imageio_ffmpeg.get_ffmpeg_exe())
+    a = App(); a.update(); a.destroy(); log("window ok")
+    log("SELFTEST OK")
+
+def main(log=lambda m: None):
+    if "--selftest" in sys.argv: selftest(log)
+    else: log("opening window"); App().mainloop()
 
 if __name__ == "__main__":
-    multiprocessing.freeze_support()
-    if "--selftest" in sys.argv: selftest()
-    else: App().mainloop()
+    multiprocessing.freeze_support(); main()
